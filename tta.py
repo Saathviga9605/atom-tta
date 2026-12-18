@@ -3,12 +3,13 @@ from common import *
 from dataset import stream
 from model import TSM, bn_layers, StatHook
 ap = argparse.ArgumentParser()
-ap.add_argument('--policy', required=True, choices=['source', 'norm', 'tent', 'vitta', 'window', 'oracle_au', 'oracle_au_mem'])
+ap.add_argument('--policy', required=True, choices=['source', 'norm', 'tent', 'vitta', 'window', 'oracle_au', 'oracle_au_mem', 'faa'])
 ap.add_argument('--src', default='D1'); ap.add_argument('--tgt', default='D2')
 ap.add_argument('--lr', type=float, default=None); ap.add_argument('--k', type=int, default=4)
 ap.add_argument('--mem_tau', type=float, default=0.1); ap.add_argument('--max_unit_clips', type=int, default=4)
 ap.add_argument('--lam', type=float, default=0.1); ap.add_argument('--max_clips', type=int, default=0)
 ap.add_argument('--smoke', action='store_true')
+ap.add_argument('--W', type=int, default=50); ap.add_argument('--fk', type=int, default=8)
 A = ap.parse_args(); T = 8; pol = A.policy
 torch.manual_seed(0); random.seed(0); np.random.seed(0)
 ck = torch.load(f'{OUT}/src_{A.src}.pth', map_location='cpu')
@@ -36,6 +37,12 @@ elif pol == 'tent':
 elif pol in ('vitta', 'window', 'oracle_au', 'oracle_au_mem'):
     align = AlignLoss(torch.load(f'{OUT}/srcstats_{A.src}.pt'))
     opt = torch.optim.SGD(model.parameters(), lr=A.lr or 5e-5, momentum=0.9)
+elif pol == 'faa':  # FAA (reimpl.): surprise gate + memory restoration; head h frozen, backbone adapts
+    align = AlignLoss(torch.load(f'{OUT}/srcstats_{A.src}.pt'))
+    for p in model.fc.parameters(): p.requires_grad_(False)
+    opt = torch.optim.Adam(model.backbone.parameters(), lr=A.lr or 5e-6)
+STDPIX = torch.tensor([0.229, 0.224, 0.225]).view(3, 1, 1).cuda() * 255.
+faa_hist, faa_win, faa_prev, faa_last = [], [], None, None
 
 def ssl_step(x):
     l2 = model(x[:, TIDX]); l1 = model(x)  # view-1 forward last, so hooks hold its stats
@@ -50,6 +57,27 @@ for x, y, sid, vid, last in stream(A.tgt, 'test', T):
     elif pol == 'tent':
         lg = model(x); loss = -(F.softmax(lg, 1) * F.log_softmax(lg, 1)).sum(1).mean()
         opt.zero_grad(); loss.backward(); opt.step(); lg = lg.detach(); upd += 1
+    elif pol == 'faa':
+        with torch.no_grad():
+            lg = model(x); fo = model.backbone(x.flatten(0, 1)); fv = F.normalize(fo.mean(0), dim=0)
+            if faa_prev is None: vv = 0.0
+            else:  # persistence anticipation: x'_{t+1} = last seen frame; Eq.3 normalisation
+                d = ((x[0, 0] - faa_prev) * STDPIX).pow(2).sum(0).sqrt(); H, Wd = d.shape
+                vv = float(2.0 / (H * Wd) ** 0.5 * d.sum() / 255.)
+            asim = 0.0 if faa_last is None else float(fv @ faa_last)
+            S = float(np.log1p(vv)) * (1.0 - asim)
+        faa_prev = x[0, -1].detach()
+        hist = faa_hist[-A.W:]
+        go = len(hist) < A.W or S >= float(np.mean(hist) + np.std(hist))   # cold start, then tau = mu + sigma
+        faa_hist.append(S); faa_win.append((x, fo))
+        if go:
+            lf = 0.0
+            if len(faa_win) > A.fk:  # forget: restore features of the clip leaving the window
+                xo, fold = faa_win[0]; lf = (model.backbone(xo.flatten(0, 1)) - fold).pow(2).mean()
+            l2 = model(x[:, TIDX]); l1 = model(x)
+            loss = align() + A.lam * (F.softmax(l1, 1) - F.softmax(l2, 1)).abs().sum(1).mean() + lf
+            opt.zero_grad(); loss.backward(); opt.step(); upd += 1; faa_last = fv
+        if len(faa_win) > A.fk: faa_win.pop(0)
     else:
         with torch.no_grad(): lg = model(x)          # predict first (causal), then maybe adapt
         if pol == 'window':
