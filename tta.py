@@ -6,7 +6,7 @@ ap = argparse.ArgumentParser()
 ap.add_argument('--policy', required=True, choices=['source', 'norm', 'tent', 'vitta', 'window', 'oracle_au', 'oracle_au_mem', 'faa'])
 ap.add_argument('--src', default='D1'); ap.add_argument('--tgt', default='D2')
 ap.add_argument('--lr', type=float, default=None); ap.add_argument('--k', type=int, default=4)
-ap.add_argument('--mem_tau', type=float, default=0.1); ap.add_argument('--max_unit_clips', type=int, default=4)
+ap.add_argument('--mem_tau', type=float, default=0.1); ap.add_argument('--mem_q', type=float, default=0.3); ap.add_argument('--max_unit_clips', type=int, default=4)
 ap.add_argument('--lam', type=float, default=0.1); ap.add_argument('--max_clips', type=int, default=0)
 ap.add_argument('--smoke', action='store_true')
 ap.add_argument('--W', type=int, default=50); ap.add_argument('--fk', type=int, default=8)
@@ -15,7 +15,7 @@ torch.manual_seed(0); random.seed(0); np.random.seed(0)
 ck = torch.load(f'{OUT}/src_{A.src}.pth', map_location='cpu')
 model = TSM(ck['num_classes'], T, pretrained=False).cuda(); model.load_state_dict(ck['model']); model.eval()
 BN = bn_layers(model); TIDX = [(i // 2) * 2 for i in range(T)]  # second temporal view: half frame rate
-opt = None; mem_tau = A.mem_tau if pol == 'oracle_au_mem' else None
+opt = None; mem_tau = A.mem_q if pol == 'oracle_au_mem' else None
 
 class AlignLoss:  # ViTTA-style: align EMA of test feature stats with source stats
     def __init__(self, src, mom=0.05):
@@ -49,7 +49,7 @@ def ssl_step(x):
     loss = align() + A.lam * (F.softmax(l1, 1) - F.softmax(l2, 1)).abs().sum(1).mean()
     opt.zero_grad(); loss.backward(); opt.step(); return l1.detach()
 
-nc = ncorr = upd = 0; seg_p, seg_y = {}, {}; buf, unit, mem = [], [], []; t0 = time.time()
+nc = ncorr = upd = 0; seg_p, seg_y = {}, {}; buf, unit, mem, dhist = [], [], [], []; t0 = time.time()
 for x, y, sid, vid, last in stream(A.tgt, 'test', T):
     x = x.unsqueeze(0).cuda(non_blocking=True)
     if pol == 'vitta':
@@ -91,7 +91,10 @@ for x, y, sid, vid, last in stream(A.tgt, 'test', T):
                 go = True
                 if mem_tau is not None:
                     with torch.no_grad(): f = F.normalize(model.backbone(u.flatten(0, 1)).mean(0), dim=0)
-                    if mem and min(1 - float(f @ m) for m in mem) < mem_tau: go = False
+                    dmin = min(1 - float(f @ m) for m in mem) if mem else 1.0
+                    thr = float(np.quantile(dhist, mem_tau)) if len(dhist) >= 20 else -1.0
+                    dhist.append(dmin)
+                    if dmin < thr: go = False
                     else: mem.append(f)
                 if go: ssl_step(u); upd += 1
     nc += 1; ncorr += int(int(lg.argmax(1)) == y)

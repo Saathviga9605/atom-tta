@@ -40,3 +40,26 @@ def compute_src_stats(model, loader, max_batches=150):
         acc = cur if acc is None else [(a + m, b + v) for (a, b), (m, v) in zip(acc, cur)]; n += 1
     for h in hooks: h.remove()
     return [(a.cpu() / n, b.cpu() / n) for a, b in acc]
+
+def load_k400(model, path):
+    """Map an MMAction2 TSM-R50 Kinetics-400 checkpoint onto our backbone by canonical name + shape."""
+    import re, torch
+    sd = torch.load(path, map_location='cpu'); sd = sd.get('state_dict', sd)
+    def canon_ck(k):
+        k = k[len('backbone.'):].replace('.net', '')
+        k = re.sub(r'downsample\.conv\.', 'downsample.0.', k); k = re.sub(r'downsample\.bn\.', 'downsample.1.', k)
+        k = re.sub(r'conv(\d)\.bn\.', r'bn\1.', k); k = re.sub(r'(conv\d)\.conv\.', r'\1.', k)
+        return k
+    ck = {canon_ck(k): v for k, v in sd.items() if k.startswith('backbone.') and 'num_batches_tracked' not in k}
+    tgt = model.backbone.state_dict(); new, miss = {}, []
+    for k, v in tgt.items():
+        if 'num_batches_tracked' in k: continue
+        c = k.replace('.net', '')
+        if c in ck and ck[c].shape == v.shape: new[k] = ck[c]
+        else: miss.append((k, c, tuple(v.shape), tuple(ck[c].shape) if c in ck else None))
+    if miss:
+        print('UNMATCHED (ours, canonical, our shape, ckpt shape):'); [print(' ', m) for m in miss[:10]]
+        print('ckpt sample keys:', [k for k in sd if k.startswith('backbone.')][:12])
+        raise SystemExit(f'{len(miss)} tensors unmatched - not loading')
+    model.backbone.load_state_dict(new, strict=False)
+    print(f'loaded K400 weights into {len(new)}/{len(new)} backbone tensors', flush=True)

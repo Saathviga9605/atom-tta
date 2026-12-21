@@ -5,12 +5,14 @@ from dataset import SegDataset
 from model import TSM, compute_src_stats
 ap = argparse.ArgumentParser()
 ap.add_argument('--src', default='D1'); ap.add_argument('--epochs', type=int, default=25); ap.add_argument('--bs', type=int, default=16)
-ap.add_argument('--lr', type=float, default=0.01); ap.add_argument('--workers', type=int, default=8)
+ap.add_argument('--lr', type=float, default=0.005); ap.add_argument('--init', default=''); ap.add_argument('--workers', type=int, default=8)
 A = ap.parse_args(); T = 8; os.makedirs(OUT, exist_ok=True); torch.manual_seed(0)
 tr = SegDataset(A.src, 'train', T, True); assert len(tr) > 0, 'no cached training segments'
 NC = max(r['label'] for r in tr.rows) + 1; print('train segments', len(tr), 'classes', NC, flush=True)
 dl = DataLoader(tr, A.bs, shuffle=True, num_workers=A.workers, drop_last=True, pin_memory=True, persistent_workers=True)
 model = TSM(NC, T).cuda()
+if A.init:
+    from model import load_k400; load_k400(model, A.init)
 opt = torch.optim.SGD(model.parameters(), lr=A.lr, momentum=0.9, weight_decay=5e-4)
 sched = torch.optim.lr_scheduler.CosineAnnealingLR(opt, A.epochs * len(dl)); scaler = torch.cuda.amp.GradScaler()
 
