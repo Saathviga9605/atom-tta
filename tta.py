@@ -3,12 +3,12 @@ from common import *
 from dataset import stream
 from model import TSM, bn_layers, StatHook
 ap = argparse.ArgumentParser()
-ap.add_argument('--policy', required=True, choices=['source', 'norm', 'tent', 'vitta', 'window', 'oracle_au', 'oracle_au_mem', 'faa'])
+ap.add_argument('--policy', required=True, choices=['source', 'norm', 'tent', 'vitta', 'window', 'oracle_au', 'oracle_au_mem', 'faa', 'norm_ema'])
 ap.add_argument('--src', default='D1'); ap.add_argument('--tgt', default='D2')
 ap.add_argument('--lr', type=float, default=None); ap.add_argument('--k', type=int, default=4)
 ap.add_argument('--mem_tau', type=float, default=0.1); ap.add_argument('--mem_q', type=float, default=0.3); ap.add_argument('--max_unit_clips', type=int, default=4)
 ap.add_argument('--lam', type=float, default=0.1); ap.add_argument('--max_clips', type=int, default=0)
-ap.add_argument('--smoke', action='store_true'); ap.add_argument('--bn_only', action='store_true')
+ap.add_argument('--smoke', action='store_true'); ap.add_argument('--bn_only', action='store_true'); ap.add_argument('--steps', type=int, default=1); ap.add_argument('--norm_mom', type=float, default=0.01); ap.add_argument('--csv', default='epic_tta.csv')
 ap.add_argument('--W', type=int, default=50); ap.add_argument('--fk', type=int, default=8)
 A = ap.parse_args(); T = 8; pol = A.policy
 torch.manual_seed(0); random.seed(0); np.random.seed(0)
@@ -29,6 +29,8 @@ class AlignLoss:  # ViTTA-style: align EMA of test feature stats with source sta
 
 if pol == 'norm':
     for b in BN: b.train()
+elif pol == 'norm_ema':
+    for b in BN: b.momentum = A.norm_mom
 elif pol == 'tent':
     for p in model.parameters(): p.requires_grad_(False)
     ps = []
@@ -47,9 +49,13 @@ STDPIX = torch.tensor([0.229, 0.224, 0.225]).view(3, 1, 1).cuda() * 255.
 faa_hist, faa_win, faa_prev, faa_last = [], [], None, None
 
 def ssl_step(x):
-    l2 = model(x[:, TIDX]); l1 = model(x)  # view-1 forward last, so hooks hold its stats
-    loss = align() + A.lam * (F.softmax(l1, 1) - F.softmax(l2, 1)).abs().sum(1).mean()
-    opt.zero_grad(); loss.backward(); opt.step(); return l1.detach()
+    out = None
+    for _ in range(A.steps):
+        l2 = model(x[:, TIDX]); l1 = model(x)  # view-1 forward last, so hooks hold its stats
+        loss = align() + A.lam * (F.softmax(l1, 1) - F.softmax(l2, 1)).abs().sum(1).mean()
+        opt.zero_grad(); loss.backward(); opt.step()
+        if out is None: out = l1.detach()
+    return out
 
 nc = ncorr = upd = 0; seg_p, seg_y = {}, {}; buf, unit, mem, dhist = [], [], [], []; t0 = time.time()
 for x, y, sid, vid, last in stream(A.tgt, 'test', T):
@@ -59,6 +65,12 @@ for x, y, sid, vid, last in stream(A.tgt, 'test', T):
     elif pol == 'tent':
         lg = model(x); loss = -(F.softmax(lg, 1) * F.log_softmax(lg, 1)).sum(1).mean()
         opt.zero_grad(); loss.backward(); opt.step(); lg = lg.detach(); upd += 1
+    elif pol == 'norm_ema':
+        with torch.no_grad():
+            for b in BN: b.train()
+            model(x)
+            for b in BN: b.eval()
+            lg = model(x)
     elif pol == 'faa':
         with torch.no_grad():
             lg = model(x); fo = model.backbone(x.flatten(0, 1)); fv = F.normalize(fo.mean(0), dim=0)
@@ -105,8 +117,8 @@ for x, y, sid, vid, last in stream(A.tgt, 'test', T):
     if A.max_clips and nc >= A.max_clips: break
 seg_acc = 100 * np.mean([int(int(seg_p[s].argmax()) == seg_y[s]) for s in seg_p]) if seg_p else float('nan')
 row = [time.strftime('%Y-%m-%d %H:%M'), pol, A.src, A.tgt, round(100 * ncorr / max(nc, 1), 2), round(seg_acc, 2),
-       nc, len(seg_p), upd, round(time.time() - t0), A.lr, A.k, mem_tau, int(A.bn_only)]
+       nc, len(seg_p), upd, round(time.time() - t0), A.lr, A.k, mem_tau, int(A.bn_only), A.steps, (A.norm_mom if pol == 'norm_ema' else None)]
 print('RESULT', row, flush=True)
 if not A.smoke:
-    append_csv(f'{OUT}/epic_tta.csv', ['time', 'policy', 'src', 'tgt', 'clip_acc', 'seg_acc', 'n_clips', 'n_segs',
-               'n_updates', 'seconds', 'lr', 'k', 'mem_tau', 'bn_only'], row)
+    append_csv(f'{OUT}/{A.csv}', ['time', 'policy', 'src', 'tgt', 'clip_acc', 'seg_acc', 'n_clips', 'n_segs',
+               'n_updates', 'seconds', 'lr', 'k', 'mem_tau', 'bn_only', 'steps', 'norm_mom'], row)
