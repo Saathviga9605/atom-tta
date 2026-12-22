@@ -1,5 +1,5 @@
 import os, pandas as pd
-W = f"/storage_server/{os.environ['USER']}/atom"; df = pd.read_csv(f"{W}/results/epic/epic_final.csv")
+W = f"/storage_server/{os.environ['USER']}/atom"; df = pd.read_csv(f"{W}/results/epic/{(__import__('sys').argv + ['epic_final.csv'])[1]}")
 def cfg(r):
     s = r.policy
     if pd.notna(r.lr) and str(r.lr) != 'None': s += f" lr={r.lr}"

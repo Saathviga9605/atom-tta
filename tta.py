@@ -8,7 +8,7 @@ ap.add_argument('--src', default='D1'); ap.add_argument('--tgt', default='D2')
 ap.add_argument('--lr', type=float, default=None); ap.add_argument('--k', type=int, default=4)
 ap.add_argument('--mem_tau', type=float, default=0.1); ap.add_argument('--mem_q', type=float, default=0.3); ap.add_argument('--max_unit_clips', type=int, default=4)
 ap.add_argument('--lam', type=float, default=0.1); ap.add_argument('--max_clips', type=int, default=0)
-ap.add_argument('--smoke', action='store_true'); ap.add_argument('--bn_only', action='store_true'); ap.add_argument('--steps', type=int, default=1); ap.add_argument('--norm_mom', type=float, default=0.01); ap.add_argument('--csv', default='epic_tta.csv')
+ap.add_argument('--smoke', action='store_true'); ap.add_argument('--bn_only', action='store_true'); ap.add_argument('--steps', type=int, default=1); ap.add_argument('--norm_mom', type=float, default=0.01); ap.add_argument('--csv', default='epic_tta.csv'); ap.add_argument('--corrupt', default=None); ap.add_argument('--sev', type=int, default=3); ap.add_argument('--period', type=int, default=150)
 ap.add_argument('--W', type=int, default=50); ap.add_argument('--fk', type=int, default=8)
 A = ap.parse_args(); T = 8; pol = A.policy
 torch.manual_seed(0); random.seed(0); np.random.seed(0)
@@ -58,7 +58,7 @@ def ssl_step(x):
     return out
 
 nc = ncorr = upd = 0; seg_p, seg_y = {}, {}; buf, unit, mem, dhist = [], [], [], []; t0 = time.time()
-for x, y, sid, vid, last in stream(A.tgt, 'test', T):
+for x, y, sid, vid, last in stream(A.tgt, 'test', T, corrupt=A.corrupt, sev=A.sev, period=A.period):
     x = x.unsqueeze(0).cuda(non_blocking=True)
     if pol == 'vitta':
         lg = ssl_step(x); upd += 1
