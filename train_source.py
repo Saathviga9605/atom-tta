@@ -5,9 +5,9 @@ from dataset import SegDataset
 from model import TSM, compute_src_stats
 ap = argparse.ArgumentParser()
 ap.add_argument('--src', default='D1'); ap.add_argument('--epochs', type=int, default=25); ap.add_argument('--bs', type=int, default=16)
-ap.add_argument('--lr', type=float, default=0.005); ap.add_argument('--init', default=''); ap.add_argument('--workers', type=int, default=8)
+ap.add_argument('--lr', type=float, default=0.005); ap.add_argument('--init', default=''); ap.add_argument('--tag', default=''); ap.add_argument('--workers', type=int, default=8)
 A = ap.parse_args(); T = 8; os.makedirs(OUT, exist_ok=True); torch.manual_seed(0)
-SRCS = A.src.split(','); SN = ''.join(SRCS)
+SRCS = A.src.split(','); SN = ''.join(SRCS) + A.tag
 from torch.utils.data import ConcatDataset
 _parts = [SegDataset(s, 'train', T, True) for s in SRCS]; tr = ConcatDataset(_parts); assert len(tr) > 0, 'no cached training segments'
 NC = max(r['label'] for p in _parts for r in p.rows) + 1; print('train segments', len(tr), 'classes', NC, flush=True)
