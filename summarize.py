@@ -10,12 +10,15 @@ def cfg(r):
     if r.policy == 'norm_ema': s += f" m={r.norm_mom}"
     return s
 df['config'] = df.apply(cfg, axis=1)
+if 'first_acc' in df.columns:
+    df['all_clip_acc'] = df['clip_acc']; df['clip_acc'] = df['first_acc']
+    print('verdict metric: FIRST-CLIP accuracy (each new action, predicted before any update inside it)')
 AU = {'oracle_au', 'oracle_au_mem'}; BASE = {'norm_ema', 'tent', 'vitta', 'window', 'faa'}
 for (srcn, tgt), d in df.groupby(['src', 'tgt']):
     d = d[d.n_segs == d.n_segs.max()].drop_duplicates('config', keep='last')
     src = d[d.policy == 'source'].clip_acc.max()
     print(f"\n===== {srcn} -> {tgt}  ({int(d.n_segs.max())} test segments){'  [PARTIAL D3 DATA]' if tgt == 'D3' and d.n_segs.max() < 974 else ''}")
-    print(d.sort_values('clip_acc', ascending=False)[['config', 'clip_acc', 'seg_acc', 'n_updates']].to_string(index=False))
+    print(d.sort_values('clip_acc', ascending=False)[[c for c in ['config', 'clip_acc', 'all_clip_acc', 'seg_acc', 'n_updates'] if c in d.columns]].to_string(index=False))
     b = d[d.policy.isin(BASE)].sort_values('clip_acc').iloc[-1]; a = d[d.policy.isin(AU)].sort_values('clip_acc').iloc[-1]
     print(f"\nsource {src:.2f} | best baseline: {b.config} {b.clip_acc:.2f} ({int(b.n_updates)} upd) | best action-unit: {a.config} {a.clip_acc:.2f} ({int(a.n_updates)} upd)")
     best_any = max(a.clip_acc, b.clip_acc)

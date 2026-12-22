@@ -66,7 +66,7 @@ def ssl_step(x):
         if out is None: out = l1.detach()
     return out
 
-nc = ncorr = upd = 0; seg_p, seg_y = {}, {}; buf, unit, mem, dhist = [], [], [], []; bufy = []; CUR_Y = []; t0 = time.time()
+nc = ncorr = upd = 0; seg_p, seg_y = {}, {}; buf, unit, mem, dhist = [], [], [], []; bufy = []; CUR_Y = []; PREV_SID = None; nfirst = cfirst = 0; t0 = time.time()
 for x, y, sid, vid, last in stream(A.tgt, 'test', T, corrupt=A.corrupt, sev=A.sev, period=A.period):
     x = x.unsqueeze(0).cuda(non_blocking=True)
     if pol == 'vitta':
@@ -120,14 +120,15 @@ for x, y, sid, vid, last in stream(A.tgt, 'test', T, corrupt=A.corrupt, sev=A.se
                     if dmin < thr: go = False
                     else: mem.append(f)
                 if go: CUR_Y = [y] * len(u); ssl_step(u); upd += 1
+    if sid != PREV_SID: nfirst += 1; cfirst += int(int(lg.argmax(1)) == y); PREV_SID = sid   # first clip of a new action, before any update inside it
     nc += 1; ncorr += int(int(lg.argmax(1)) == y)
     seg_p[sid] = seg_p.get(sid, 0) + F.softmax(lg.float(), 1)[0].cpu(); seg_y[sid] = y
     if nc % 500 == 0: print(f'[{pol} {A.src}->{A.tgt}] clips {nc} clip_acc {100*ncorr/nc:.2f} updates {upd}', flush=True)
     if A.max_clips and nc >= A.max_clips: break
 seg_acc = 100 * np.mean([int(int(seg_p[s].argmax()) == seg_y[s]) for s in seg_p]) if seg_p else float('nan')
 row = [time.strftime('%Y-%m-%d %H:%M'), pol, A.src, A.tgt, round(100 * ncorr / max(nc, 1), 2), round(seg_acc, 2),
-       nc, len(seg_p), upd, round(time.time() - t0), A.lr, A.k, mem_tau, int(A.bn_only), A.steps, (A.norm_mom if pol == 'norm_ema' else None), A.loss, A.pl_thr]
+       nc, len(seg_p), upd, round(time.time() - t0), A.lr, A.k, mem_tau, int(A.bn_only), A.steps, (A.norm_mom if pol == 'norm_ema' else None), A.loss, A.pl_thr, round(100 * cfirst / max(nfirst, 1), 2)]
 print('RESULT', row, flush=True)
 if not A.smoke:
     append_csv(f'{OUT}/{A.csv}', ['time', 'policy', 'src', 'tgt', 'clip_acc', 'seg_acc', 'n_clips', 'n_segs',
-               'n_updates', 'seconds', 'lr', 'k', 'mem_tau', 'bn_only', 'steps', 'norm_mom', 'loss', 'pl_thr'], row)
+               'n_updates', 'seconds', 'lr', 'k', 'mem_tau', 'bn_only', 'steps', 'norm_mom', 'loss', 'pl_thr', 'first_acc'], row)

@@ -13,7 +13,7 @@ for ST in "D1 D2" "D1 D3" "D1D3 D2"; do
   set -- $ST; S=$1; T=$2
   while IFS='|' read -r POL ARGS; do
     [ -z "$POL" ] && continue
-    echo "===== $S->$T $POL $ARGS $(date)"; $P/python tta.py --policy $POL --src $S --tgt $T --csv epic_sup.csv $ARGS || echo "FAILED $POL $ARGS"
+    echo "===== $S->$T $POL $ARGS $(date)"; $P/python tta.py --policy $POL --src $S --tgt $T --csv epic_sup2.csv $ARGS || echo "FAILED $POL $ARGS"
   done << 'CFG'
 source|
 vitta|--loss sup --lr 5e-5 --bn_only
@@ -29,4 +29,4 @@ faa|--loss sup --lr 5e-4 --bn_only
 CFG
 done
 echo "SUP SWEEP DONE $(date)"
-$P/python summarize.py epic_sup.csv
+$P/python summarize.py epic_sup2.csv
