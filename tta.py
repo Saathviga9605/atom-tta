@@ -8,7 +8,7 @@ ap.add_argument('--src', default='D1'); ap.add_argument('--tgt', default='D2')
 ap.add_argument('--lr', type=float, default=None); ap.add_argument('--k', type=int, default=4)
 ap.add_argument('--mem_tau', type=float, default=0.1); ap.add_argument('--mem_q', type=float, default=0.3); ap.add_argument('--max_unit_clips', type=int, default=4)
 ap.add_argument('--lam', type=float, default=0.1); ap.add_argument('--max_clips', type=int, default=0)
-ap.add_argument('--smoke', action='store_true'); ap.add_argument('--bn_only', action='store_true'); ap.add_argument('--steps', type=int, default=1); ap.add_argument('--norm_mom', type=float, default=0.01); ap.add_argument('--csv', default='epic_tta.csv'); ap.add_argument('--corrupt', default=None); ap.add_argument('--sev', type=int, default=3); ap.add_argument('--period', type=int, default=150)
+ap.add_argument('--smoke', action='store_true'); ap.add_argument('--bn_only', action='store_true'); ap.add_argument('--steps', type=int, default=1); ap.add_argument('--norm_mom', type=float, default=0.01); ap.add_argument('--csv', default='epic_tta.csv'); ap.add_argument('--loss', default='align', choices=['align', 'pl']); ap.add_argument('--pl_thr', type=float, default=0.0); ap.add_argument('--corrupt', default=None); ap.add_argument('--sev', type=int, default=3); ap.add_argument('--period', type=int, default=150)
 ap.add_argument('--W', type=int, default=50); ap.add_argument('--fk', type=int, default=8)
 A = ap.parse_args(); T = 8; pol = A.policy
 torch.manual_seed(0); random.seed(0); np.random.seed(0)
@@ -51,8 +51,15 @@ faa_hist, faa_win, faa_prev, faa_last = [], [], None, None
 def ssl_step(x):
     out = None
     for _ in range(A.steps):
-        l2 = model(x[:, TIDX]); l1 = model(x)  # view-1 forward last, so hooks hold its stats
-        loss = align() + A.lam * (F.softmax(l1, 1) - F.softmax(l2, 1)).abs().sum(1).mean()
+        if A.loss == 'pl':   # pseudo-label pooled over the whole sample (clip / window / action unit)
+            l1 = model(x); pr = F.softmax(l1, 1).detach().mean(0)
+            if float(pr.max()) < A.pl_thr:
+                if out is None: out = l1.detach()
+                break
+            loss = F.cross_entropy(l1, pr.argmax().repeat(len(x)))
+        else:
+            l2 = model(x[:, TIDX]); l1 = model(x)  # view-1 forward last, so hooks hold its stats
+            loss = align() + A.lam * (F.softmax(l1, 1) - F.softmax(l2, 1)).abs().sum(1).mean()
         opt.zero_grad(); loss.backward(); opt.step()
         if out is None: out = l1.detach()
     return out
@@ -89,7 +96,7 @@ for x, y, sid, vid, last in stream(A.tgt, 'test', T, corrupt=A.corrupt, sev=A.se
             if len(faa_win) > A.fk:  # forget: restore features of the clip leaving the window
                 xo, fold = faa_win[0]; lf = (model.backbone(xo.flatten(0, 1)) - fold).pow(2).mean()
             l2 = model(x[:, TIDX]); l1 = model(x)
-            loss = align() + A.lam * (F.softmax(l1, 1) - F.softmax(l2, 1)).abs().sum(1).mean() + lf
+            loss = (F.cross_entropy(l1, F.softmax(l1, 1).detach().argmax(1)) if A.loss == 'pl' else align() + A.lam * (F.softmax(l1, 1) - F.softmax(l2, 1)).abs().sum(1).mean()) + lf
             opt.zero_grad(); loss.backward(); opt.step(); upd += 1; faa_last = fv
         if len(faa_win) > A.fk: faa_win.pop(0)
     else:
@@ -117,8 +124,8 @@ for x, y, sid, vid, last in stream(A.tgt, 'test', T, corrupt=A.corrupt, sev=A.se
     if A.max_clips and nc >= A.max_clips: break
 seg_acc = 100 * np.mean([int(int(seg_p[s].argmax()) == seg_y[s]) for s in seg_p]) if seg_p else float('nan')
 row = [time.strftime('%Y-%m-%d %H:%M'), pol, A.src, A.tgt, round(100 * ncorr / max(nc, 1), 2), round(seg_acc, 2),
-       nc, len(seg_p), upd, round(time.time() - t0), A.lr, A.k, mem_tau, int(A.bn_only), A.steps, (A.norm_mom if pol == 'norm_ema' else None)]
+       nc, len(seg_p), upd, round(time.time() - t0), A.lr, A.k, mem_tau, int(A.bn_only), A.steps, (A.norm_mom if pol == 'norm_ema' else None), A.loss, A.pl_thr]
 print('RESULT', row, flush=True)
 if not A.smoke:
     append_csv(f'{OUT}/{A.csv}', ['time', 'policy', 'src', 'tgt', 'clip_acc', 'seg_acc', 'n_clips', 'n_segs',
-               'n_updates', 'seconds', 'lr', 'k', 'mem_tau', 'bn_only', 'steps', 'norm_mom'], row)
+               'n_updates', 'seconds', 'lr', 'k', 'mem_tau', 'bn_only', 'steps', 'norm_mom', 'loss', 'pl_thr'], row)

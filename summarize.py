@@ -6,6 +6,7 @@ def cfg(r):
     if r.bn_only == 1: s += " bn"
     if r.steps > 1: s += f" x{int(r.steps)}"
     if r.policy == 'oracle_au_mem': s += f" q={r.mem_tau}"
+    if 'pl_thr' in r.index and pd.notna(r.pl_thr) and float(r.pl_thr) > 0: s += f" thr={r.pl_thr}"
     if r.policy == 'norm_ema': s += f" m={r.norm_mom}"
     return s
 df['config'] = df.apply(cfg, axis=1)
