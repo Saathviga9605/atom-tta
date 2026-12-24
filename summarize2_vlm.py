@@ -64,5 +64,17 @@ R = [('R1 boundaries matter: oracle beats random (same rate) by >=1.0 clip, >=2/
      ('R2 works without labels: predicted boundaries recover >=50% of oracle-vs-random gain', rule2()),
      ('R3 useful: cache + PL + anchor@pred beats cache by >=0.5 clip, >=2/3 settings, seg not worse', rule3())]
 out.append(pd.DataFrame([(n, 'PASS' if v else 'FAIL') for n, v in R], columns=['rule', 'result']).to_markdown(index=False) + '\n')
+out.append('## 7. Same rules at alpha = 0 (full reset at each boundary; not in the original rule code, reported separately)\n')
+def _r(a, need_pred):
+    res = []
+    for loss in ['pl', 'ent']:
+        o = con(K(loss, 'oracle', a), K(loss, 'random', a)); s = con(K(loss, 'oracle', a), K(loss, 'random', a), 'seg_acc')
+        if o is None or not len(o): continue
+        if not need_pred: res.append(o.mean() >= 1.0 and (o > 0).mean() >= 2 / 3 and s.mean() >= 0)
+        else:
+            p = con(K(loss, 'pred', a), K(loss, 'random', a))
+            if p is not None and o.mean() > 0: res.append(p.mean() / o.mean() >= 0.5)
+    return 'PASS' if any(res) else 'FAIL'
+out.append(pd.DataFrame([('R1 at alpha=0: oracle reset beats random reset', _r(0.0, False)), ('R2 at alpha=0: predicted boundaries recover >=50%', _r(0.0, True))], columns=['rule', 'result']).to_markdown(index=False) + '\n')
 txt = '\n'.join(out); print(txt)
 if len(sys.argv) == 1: open(f"{OUT}/REPORT2.md", 'w').write(txt); print(f'\nwritten {OUT}/REPORT2.md')
