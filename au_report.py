@@ -1,7 +1,7 @@
 """REPORT_AU.md: action-unit TTA on official ViTTA components, with bug checks."""
-import os, glob, json, numpy as np, pandas as pd
-W = f"/storage_server/{os.environ['USER']}/atom"; AU = f"{W}/results/epic/au"
-R = [json.load(open(f)) for f in sorted(glob.glob(f"{AU}/D*.json"))]
+import os, sys, glob, json, numpy as np, pandas as pd
+W = f"/storage_server/{os.environ['USER']}/atom"; AU = sys.argv[1] if len(sys.argv) > 1 else f"{W}/results/epic/au"
+R = [json.load(open(f)) for f in sorted(glob.glob(f"{AU}/[DE]*.json"))]
 df = pd.DataFrame([{k: v for k, v in r.items() if not isinstance(v, list)} for r in R]); df.to_csv(f"{AU}/au_runs.csv", index=False)
 def get(t, c, lr=None): return [r for r in R if r['tgt'] == t and r['cond'] == c and (lr is None or r['lr'] == lr)]
 def best_lr(t, c):

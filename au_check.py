@@ -13,12 +13,12 @@ from common import load_split, seg_path
 CONDS = ['source', 'norm', 'clip', 'fixed', 'au', 'shuffled', 'au_end', 'sup_clip', 'sup_au']
 ap = argparse.ArgumentParser(); ap.add_argument('--tgt', default='D2'); ap.add_argument('--cond', required=True, choices=CONDS)
 ap.add_argument('--lr', type=float, default=1e-5); ap.add_argument('--seed', type=int, default=0); ap.add_argument('--lam', type=float, default=0.1)
-ap.add_argument('--bn_eval', type=int, default=1); ap.add_argument('--max_clips', type=int, default=0); ap.add_argument('--tag', default=''); A = ap.parse_args()
-OUT = f"{W}/results/epic"; AU = f"{OUT}/au"; os.makedirs(AU, exist_ok=True)
+ap.add_argument('--ck', default='src_D1ss.pth'); ap.add_argument('--outdir', default='au'); ap.add_argument('--bn_eval', type=int, default=1); ap.add_argument('--max_clips', type=int, default=0); ap.add_argument('--tag', default=''); A = ap.parse_args()
+OUT = f"{W}/results/epic"; AU = f"{OUT}/{A.outdir}"; os.makedirs(AU, exist_ok=True)
 name = f"{A.tag}{A.tgt}_{A.cond}_lr{A.lr:g}_s{A.seed}"; JP = f"{AU}/{name}.json"
 if os.path.exists(JP): print('exists', JP); raise SystemExit(0)
 torch.manual_seed(A.seed); random.seed(A.seed); np.random.seed(A.seed); dev = 'cuda'; T = 8; FIX = 3; BUFMAX = 2
-ck = torch.load(f'{OUT}/src_D1ss.pth', map_location='cpu')
+ck = torch.load(f'{OUT}/{A.ck}', map_location='cpu')
 model = TSM(ck['num_classes'], T, pretrained=False).to(dev); model.load_state_dict(ck['model'])
 TIDX = [(i // 2) * 2 for i in range(T)]   # second view: half frame rate (temporal augmentation)
 class Hook(BNFeatureHook):  # official hook; additions: on/off switch (2nd view must not move stats), restart that starts the EMA at current stats, frozen copy of source stats
