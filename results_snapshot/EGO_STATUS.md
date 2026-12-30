@@ -1,9 +1,7 @@
-# Ego4D pipeline status (2026-12-30 11:53 UTC)
+# Ego4D pipeline status (2026-12-30 12:03 UTC)
 
 ```
-10824 ego_tta PENDING 0:00 (Dependency)
-10823 ego_train PENDING 0:00 (Dependency)
-10822 ego_prep RUNNING 36:20 WSAI-04
+10824 ego_tta PENDING 0:00 (DependencyNeverSatisfied)
 ```
 
 ## prep
@@ -18,6 +16,21 @@ CACHED E1 test 0 / 60
 CACHED E2 test 0 / 428
 CACHED E3 test 0 / 323
 PREP DONE
+CACHED E1 train 279 / 279
+CACHED E1 test 60 / 60
+CACHED E2 test 428 / 428
+CACHED E3 test 323 / 323
+PREP DONE
+```
+
+## train
+```
+train segments 279 classes 8
+Traceback (most recent call last):
+OSError: [Errno 101] Network is unreachable
+Traceback (most recent call last):
+    raise URLError(err)
+urllib.error.URLError: <urlopen error [Errno 101] Network is unreachable>
 ```
 
 TTA runs finished: 0 / 26
