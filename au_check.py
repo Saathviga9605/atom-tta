@@ -13,7 +13,7 @@ from common import load_split, seg_path
 CONDS = ['source', 'norm', 'clip', 'fixed', 'au', 'shuffled', 'au_end', 'sup_clip', 'sup_au']
 ap = argparse.ArgumentParser(); ap.add_argument('--tgt', default='D2'); ap.add_argument('--cond', required=True, choices=CONDS)
 ap.add_argument('--lr', type=float, default=1e-5); ap.add_argument('--seed', type=int, default=0); ap.add_argument('--lam', type=float, default=0.1)
-ap.add_argument('--max_clips', type=int, default=0); ap.add_argument('--tag', default=''); A = ap.parse_args()
+ap.add_argument('--bn_eval', type=int, default=1); ap.add_argument('--max_clips', type=int, default=0); ap.add_argument('--tag', default=''); A = ap.parse_args()
 OUT = f"{W}/results/epic"; AU = f"{OUT}/au"; os.makedirs(AU, exist_ok=True)
 name = f"{A.tag}{A.tgt}_{A.cond}_lr{A.lr:g}_s{A.seed}"; JP = f"{AU}/{name}.json"
 if os.path.exists(JP): print('exists', JP); raise SystemExit(0)
@@ -36,6 +36,7 @@ if A.cond == 'source':
     model.eval(); model.requires_grad_(False)
 else:
     freeze_except_bn(model, [nn.BatchNorm2d]); model.drop.eval()
+    if A.bn_eval and A.cond != 'norm': model.eval()   # normalise with SOURCE stats; only BN affine adapts (train-mode BN collapses short clips)
     params, names = collect_bn_params(model, [nn.BatchNorm2d])
     if A.cond != 'norm': opt = torch.optim.Adam(params, lr=A.lr, betas=(0.9, 0.999), weight_decay=0.)
     if STAT: hooks = [Hook(b) for b in bn_layers(model)]

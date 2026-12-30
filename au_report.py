@@ -25,7 +25,7 @@ TG = sorted(df.tgt.unique()) if len(df) else []; out = ['# Action-unit TTA on of
 tr = df[df.cond == 'clip'].head(1)
 out.append(f"Trained: BN affine only via official freeze_except_bn/collect_bn_params ({int(tr.n_param_tensors.iloc[0]) if len(tr) else '?'} tensors, {int(tr.n_trainable.iloc[0]) if len(tr) else '?'} params), Adam. "
            "Loss: official BNFeatureHook l1 alignment to source BN stats (EMA momentum 0.1) + 0.1 x official prediction consistency (2nd view = half frame rate). "
-           "Same for all conditions: predict before update; EMA starts at current stats after a restart; 2nd view does not move stats; source stats frozen copy.\n")
+           "BN layers in EVAL mode (normalise with source stats; only gamma/beta adapt), except 'norm' = train-mode BN reference. Same for all conditions: predict before update; EMA starts at current stats after a restart; 2nd view does not move stats; source stats frozen copy.\n")
 out.append('## 1. All runs (mean over seeds)\n')
 out.append(df.groupby(['tgt', 'cond', 'lr'])[['clip_acc', 'seg_acc', 'first_acc', 'n_restart', 'n_updates']].mean().round(2).to_markdown() + '\n')
 C = [('au', 'clip', 'MAIN: action unit vs official per-clip'), ('au', 'shuffled', 'BUG CHECK: true vs shuffled boundaries (same count)'), ('au', 'fixed', 'action unit vs fixed window'),
