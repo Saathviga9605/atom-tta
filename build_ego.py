@@ -3,7 +3,7 @@ import os, sys, json, glob, random, collections
 import pandas as pd
 W = f"/storage_server/{os.environ['USER']}/atom"; D = f"{W}/data/ego4d"; A = f"{D}/v2/annotations"
 SPL = f"{W}/data/epic/MM-SADA_Domain_Adaptation_Splits/Ego4D_goalstep"
-SRC, TGT, MINC = 'iiith', ['bristol', 'kaust'], 10; DRY = '--dry' in sys.argv
+SRC, TGT, MINC = 'iiith', ['bristol', 'kaust'], 20; DRY = '--dry' in sys.argv
 meta = {v['video_uid']: v for v in json.load(open(f"{D}/ego4d.json"))['videos']}
 vids = {os.path.basename(p)[:-4]: p for p in glob.glob(f"{D}/v2/video_540ss/*.mp4")}
 rows = []
